@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Inference Realms: Robust Edition</title>
+    
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+
+    <style>
+        :root {
+            --bg-dark: #0f172a;
+            --glass-panel: rgba(30, 41, 59, 0.7);
+            --glass-border: rgba(255, 255, 255, 0.15);
+            --h0-color: #3b82f6; /* Blue */
+            --h1-color: #f59e0b; /* Orange */
+            --alpha-color: #ef4444; /* Red */
+            --beta-color: #8b5cf6; /* Purple */
+            --text-main: #e2e8f0;
+            --text-muted: #94a3b8;
+        }
+
+        body {
+            margin: 0; padding: 0;
+            background-color: var(--bg-dark);
+            color: var(--text-main);
+            font-family: system-ui, -apple-system, sans-serif;
+            height: 100vh;
+            width: 100vw;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* --- LAYOUT --- */
+        .app-container {
+            flex: 1;
+            display: flex; /* Flexbox is safer than Grid for resizing */
+            flex-direction: row;
+            gap: 15px;
+            padding: 15px;
+            height: calc(100vh - 50px);
+            overflow: hidden;
+        }
+
+        /* --- SIDEBAR --- */
+        .sidebar {
+            width: 300px;
+            flex-shrink: 0;
+            background: var(--glass-panel);
+            border: 1px solid var(--glass-border);
+            border-radius: 12px;
+            padding: 15px;
+            display: flex;
+            flex-direction: column;
+            overflow-y: auto;
+        }
+
+        h1 { font-size: 1.1rem; margin: 0; color: #fff; }
+        h2 { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; margin-bottom: 15px; margin-top: 5px;}
+
+        button {
+            width: 100%; text-align: left;
+            background: rgba(255,255,255,0.03); 
+            border: 1px solid var(--glass-border);
+            color: #ccc; padding: 10px; border-radius: 6px;
+            cursor: pointer; font-size: 0.85rem; margin-bottom: 5px;
+        }
+        button:hover { background: rgba(255,255,255,0.08); color: white; }
+        button.active { 
+            background: rgba(59, 130, 246, 0.2); 
+            border-color: var(--h0-color); 
+            color: white; font-weight: 600; 
+        }
+
+        /* --- MAIN AREA --- */
+        .main-stage {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            min-width: 0; /* Crucial for flex child canvas */
+        }
+
+        .canvas-box {
+            flex: 1;
+            background: #000;
+            border-radius: 12px;
+            border: 1px solid var(--glass-border);
+            position: relative;
+            min-height: 200px;
+        }
+        canvas { display: block; width: 100%; height: 100%; }
+
+        .legend {
+            position: absolute; top: 10px; right: 10px;
+            background: rgba(0,0,0,0.8); padding: 8px; border-radius: 6px;
+            font-size: 0.75rem; border: 1px solid var(--glass-border);
+            pointer-events: none;
+        }
+        .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+
+        .info-panel {
+            height: 100px;
+            background: var(--glass-panel);
+            border: 1px solid var(--glass-border);
+            border-radius: 12px;
+            padding: 15px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+
+        .slider-row { margin-bottom: 15px; }
+        .slider-row label { display: flex; justify-content: space-between; font-size: 0.8rem; margin-bottom: 5px; color: #ccc;}
+        input[type=range] { width: 100%; cursor: pointer; }
+
+        footer {
+            height: 50px;
+            background: rgba(0,0,0,0.5);
+            border-top: 1px solid var(--glass-border);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 0.8rem; color: var(--text-muted);
+        }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <aside class="sidebar">
+        <h1>Inference Realms</h1>
+        <h2>Hypothesis Lab</h2>
+
+        <div style="margin-bottom: 20px;">
+            <div style="font-size:0.7rem; color:var(--text-muted); text-transform:uppercase; margin-bottom:5px;">Concepts</div>
+            <button class="active" onclick="setMode('errors')">Type I & II Errors</button>
+            <button onclick="setMode('power')">Power / Neyman-Pearson</button>
+        </div>
+
+        <div style="margin-bottom: 20px;">
+            <div style="font-size:0.7rem; color:var(--text-muted); text-transform:uppercase; margin-bottom:5px;">Tests</div>
+            <button onclick="setMode('z_test')">Z-Test (Means)</button>
+            <button onclick="setMode('t_test')">t-Test (Small n)</button>
+            <button onclick="setMode('f_test')">F-Test (Variance)</button>
+            <button onclick="setMode('chisq')">Chi-Square (Fit)</button>
+        </div>
+
+        <div id="controls" style="margin-top:auto; padding-top:15px; border-top:1px solid #333;">
+            </div>
+    </aside>
+
+    <main class="main-stage">
+        <div class="canvas-box" id="canvas-wrapper">
+            <canvas id="mainCanvas"></canvas>
+            <div class="legend" id="legend"></div>
+        </div>
+        
+        <div class="info-panel">
+            <div id="desc" style="color:#aaa; font-size:0.85rem; margin-bottom:5px;"></div>
+            <div id="math-display" style="font-size:1.1rem; font-family:serif; font-style:italic;"></div>
+        </div>
+    </main>
+</div>
+
+<footer>
+    Designed by Prof. Rahul M. Samant &nbsp;|&nbsp; HOD-IT, NBNSTIC.
+</footer>
+
+<script>
+    // --- ROBUST SETUP ---
+    const canvas = document.getElementById('mainCanvas');
+    const ctx = canvas.getContext('2d');
+    let width = 800, height = 600; // Defaults
+    let mode = 'errors';
+
+    // State
+    const state = { alpha: 0.05, diff: 2.0, df: 10 };
+
+    const modes = {
+        errors: {
+            desc: "Visualizing the trade-off between Type I (Alpha) and Type II (Beta) errors.",
+            math: "α = P(Reject H0|H0 True), β = P(Fail Reject|H1 True)",
+            sliders: [
+                {id:'alpha', label:'Significance (α)', min:0.01, max:0.3, step:0.01},
+                {id:'diff', label:'Effect Size (H1 Shift)', min:0, max:5, step:0.1}
+            ]
+        },
+        power: {
+            desc: "Neyman-Pearson: Maximizing Power (1-β) for a fixed Alpha.",
+            math: "Power = 1 - β",
+            sliders: [
+                {id:'alpha', label:'Fixed Alpha', min:0.01, max:0.5, step:0.01},
+                {id:'diff', label:'Separation', min:0.5, max:6, step:0.1}
+            ]
+        },
+        z_test: {
+            desc: "Standard Normal Distribution (Z). Used for large samples.",
+            math: "Z ~ N(0, 1)",
+            sliders: [{id:'alpha', label:'Critical Region', min:0.001, max:0.2, step:0.005}]
+        },
+        t_test: {
+            desc: "Student's t-distribution. Note heavier tails than Normal.",
+            math: "t = (x̄ - μ) / (s/√n)",
+            sliders: [
+                {id:'df', label:'Degrees of Freedom', min:1, max:30, step:1},
+                {id:'alpha', label:'Alpha', min:0.01, max:0.2, step:0.01}
+            ]
+        },
+        f_test: {
+            desc: "F-Distribution (Ratio of Variances). Always positive, skewed.",
+            math: "F = S1² / S2²",
+            sliders: [{id:'df', label:'DF (Numerator)', min:2, max:50, step:1}]
+        },
+        chisq: {
+            desc: "Chi-Square Distribution. Sum of squared standard normals.",
+            math: "χ² = Σ (O - E)² / E",
+            sliders: [{id:'df', label:'Degrees of Freedom', min:1, max:20, step:1}]
+        }
+    };
+
+    // --- INIT ---
+    function init() {
+        resize();
+        window.addEventListener('resize', resize);
+        setMode('errors');
+        loop();
+    }
+
+    function resize() {
+        const wrap = document.getElementById('canvas-wrapper');
+        if(wrap) {
+            width = canvas.width = wrap.offsetWidth;
+            height = canvas.height = wrap.offsetHeight;
+        }
+    }
+
+    window.setMode = function(m) {
+        mode = m;
+        // Buttons
+        document.querySelectorAll('aside button').forEach(b => b.classList.remove('active'));
+        const btn = Array.from(document.querySelectorAll('button')).find(b => b.onclick.toString().includes(m));
+        if(btn) btn.classList.add('active');
+
+        // UI Text
+        document.getElementById('desc').innerText = modes[m].desc;
+        const mathEl = document.getElementById('math-display');
+        mathEl.innerText = modes[m].math;
+        // Try MathJax if available, ignore if not
+        if(window.MathJax && MathJax.typesetPromise) MathJax.typesetPromise([mathEl]).catch(()=>{});
+
+        // Sliders
+        const c = document.getElementById('controls');
+        c.innerHTML = '';
+        modes[m].sliders.forEach(s => {
+            let val = state[s.id];
+            // Fix defaults for specific modes
+            if(s.id === 'df' && val < s.min) val = s.min;
+            
+            c.innerHTML += `
+                <div class="slider-row">
+                    <label>${s.label} <span id="lbl-${s.id}">${val}</span></label>
+                    <input type="range" min="${s.min}" max="${s.max}" step="${s.step}" value="${val}" 
+                    oninput="updateVal('${s.id}', this.value)">
+                </div>`;
+        });
+        
+        updateLegend();
+    };
+
+    window.updateVal = function(id, val) {
+        state[id] = parseFloat(val);
+        document.getElementById('lbl-'+id).innerText = val;
+    };
+
+    function updateLegend() {
+        const leg = document.getElementById('legend');
+        if(mode === 'errors' || mode === 'power') {
+            leg.innerHTML = `
+                <div><span class="dot" style="background:#3b82f6"></span>H0 (Null)</div>
+                <div><span class="dot" style="background:#f59e0b"></span>H1 (Alt)</div>
+                <div><span class="dot" style="background:#ef4444"></span>Type I (α)</div>
+                <div><span class="dot" style="background:#8b5cf6"></span>Type II (β)</div>
+            `;
+        } else {
+            leg.innerHTML = `
+                <div><span class="dot" style="background:#3b82f6"></span>PDF Curve</div>
+                <div><span class="dot" style="background:#ef4444"></span>Rejection Region</div>
+            `;
+        }
+    }
+
+    // --- MATH ---
+    function normal(x, mu, sigma) {
+        return (1/(sigma*2.5066)) * Math.exp(-0.5 * ((x-mu)/sigma)**2);
+    }
+
+    function chiSq(x, k) {
+        if(x<=0) return 0;
+        return Math.pow(x, k/2 - 1) * Math.exp(-x/2);
+    }
+    
+    function fDist(x, d1, d2) {
+        if(x<=0) return 0;
+        return Math.sqrt( (Math.pow(d1*x, d1) * Math.pow(d2, d2)) / Math.pow(d1*x + d2, d1+d2) ) / x;
+    }
+
+    // --- DRAW LOOP ---
+    function loop() {
+        requestAnimationFrame(loop);
+        
+        // Safety: Clear
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0,0,width,height);
+        
+        // Draw Grid
+        ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+        ctx.beginPath(); ctx.moveTo(0, height-40); ctx.lineTo(width, height-40); ctx.stroke();
+
+        if(mode === 'errors' || mode === 'power') drawDual();
+        else if(mode === 'z_test' || mode === 't_test') drawSym(mode);
+        else drawAsym(mode);
+    }
+
+    function drawDual() {
+        const cx = 100; // margin left
+        const sx = 50;  // scale x
+        const base = height - 40;
+        const amp = height * 0.8;
+
+        // Crit Value (approx based on alpha)
+        const zc = 2.5 - state.alpha * 6; // Simple mapping for visual
+        const critPx = cx + zc * sx;
+
+        // H0 Blue
+        drawCurve(cx, sx, base, amp, (x)=>normal(x,0,1), '#3b82f6');
+        // Alpha Red
+        fillArea(cx, sx, base, amp, (x)=>normal(x,0,1), zc, 5, 'rgba(239,68,68,0.5)');
+
+        // H1 Orange
+        const h1x = state.diff;
+        drawCurve(cx, sx, base, amp, (x)=>normal(x,h1x,1), '#f59e0b');
+        // Beta Purple
+        fillArea(cx, sx, base, amp, (x)=>normal(x,h1x,1), -3, zc, 'rgba(139,92,246,0.5)');
+
+        // Crit Line
+        ctx.strokeStyle = '#fff'; ctx.setLineDash([5,5]);
+        ctx.beginPath(); ctx.moveTo(critPx, base); ctx.lineTo(critPx, 50); ctx.stroke(); ctx.setLineDash([]);
+    }
+
+    function drawSym(m) {
+        const cx = width/2;
+        const sx = width/10;
+        const base = height - 40;
+        const amp = height * 0.8;
+        
+        // PDF selection
+        let func = (x) => normal(x,0,1);
+        if(m==='t_test') {
+            // T approx using normal but wider
+            const factor = 1 + (5/state.df); // heuristic width
+            func = (x) => normal(x,0, factor) * 0.8; 
+        }
+
+        const zc = 2.5 - state.alpha*5;
+
+        drawCurve(cx, sx, base, amp, func, '#3b82f6');
+        fillArea(cx, sx, base, amp, func, zc, 6, 'rgba(239,68,68,0.5)');
+        fillArea(cx, sx, base, amp, func, -6, -zc, 'rgba(239,68,68,0.5)');
+    }
+
+    function drawAsym(m) {
+        const start = 50;
+        const sx = width/20;
+        const base = height - 40;
+        
+        let func, amp;
+        if(m==='chisq') {
+            func = (x) => chiSq(x, state.df);
+            amp = height * 0.4; // scale down
+        } else {
+            let d2 = 20; // fixed denom
+            func = (x) => fDist(x, state.df, d2);
+            amp = height * 0.8;
+        }
+
+        // Crit
+        const crit = state.df + 2; // Rough visual approx
+
+        // Manual path for positive only
+        ctx.beginPath();
+        ctx.strokeStyle = '#3b82f6';
+        ctx.lineWidth = 2;
+        for(let px=0; px<width-start; px+=5) {
+            let x = px/sx;
+            let y = func(x);
+            let py = base - y * 500; // manual vertical scale
+            if(py > base) py = base;
+            if(px===0) ctx.moveTo(start+px, py); else ctx.lineTo(start+px, py);
+        }
+        ctx.stroke();
+    }
+
+    // Helpers
+    function drawCurve(cx, sx, base, amp, f, color) {
+        ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 3;
+        for(let i=-200; i<600; i+=4) {
+            let x = i/40;
+            let y = f(x);
+            let px = cx + x*sx;
+            let py = base - y*amp;
+            if(i===-200) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+        }
+        ctx.stroke();
+    }
+
+    function fillArea(cx, sx, base, amp, f, x1, x2, color) {
+        ctx.beginPath(); ctx.fillStyle = color;
+        let start = x1*40; let end = x2*40;
+        for(let i=start; i<=end; i+=4) {
+            let x = i/40;
+            let y = f(x);
+            let px = cx + x*sx;
+            let py = base - y*amp;
+            if(i===start) ctx.moveTo(px, base);
+            ctx.lineTo(px, py);
+        }
+        ctx.lineTo(cx + x2*sx, base);
+        ctx.fill();
+    }
+
+    // Start
+    setTimeout(init, 100); // Tiny delay to ensure flexbox settled
+</script>
+</body>
+</html>
